@@ -30,6 +30,16 @@ grok --oauth
 grok models   # must list grok-4.5
 ```
 
+## Secret isolation (enforced)
+
+| | Codex | Grok |
+|--|-------|------|
+| Tracker PAT in agent env | stripped | stripped (`SecretIsolation`) |
+| Linear mutations | host `linear_graphql` dynamicTool | host HTTP `/api/v1/agent-tools/linear_graphql` + ephemeral token |
+| Infisical for agent to pull PAT | **forbidden** | **forbidden** |
+
+Host starts with `LINEAR_API_KEY` in the **orchestrator** environment only. Agents get `SYMPHONY_HOST_TOOLS_URL` + `SYMPHONY_HOST_TOOLS_TOKEN` (short-lived), never the PAT.
+
 ## Feature parity notes
 
 | Capability | Codex | Grok |
@@ -38,8 +48,8 @@ grok models   # must list grok-4.5
 | Unattended tools (edit/shell) | sandbox policies | `--always-approve` |
 | Streaming events to orchestrator | JSON-RPC | streaming-json NDJSON |
 | Token usage events | yes | yes (`type=end.usage`) |
-| Host `linear_graphql` dynamicTools | yes | **no** (use Linear MCP in Grok config or post-run Tracker) |
+| Host Linear GraphQL (no PAT in agent) | dynamicTools | **host tool API** (requires `server.port`) |
 | Remote SSH workers | yes | **not yet** |
-| Multi-turn continue | yes | yes (`agent.max_turns`) |
+| Multi-turn continue | persistent app-server | repeated CLI invocations |
 
-Goal: everything required for unattended ticket work should be available on both paths; remaining gaps are listed above and tracked for closure.
+Remaining gaps: SSH remote workers; persistent Grok session (not PAT isolation).

@@ -2,18 +2,15 @@ defmodule SymphonyElixir.Grok.CLI do
   @moduledoc """
   Headless Grok Build CLI client (subscription / OAuth session via `~/.grok/auth.json`).
 
-  Uses `grok -p` with streaming-json. Auth is the same login as `grok --oauth` / device login —
-  no API-key env required when the host is already logged into grok.com.
+  Uses `grok -p` with streaming-json. Model auth is host subscription login (`grok --oauth`).
 
-  Feature surface vs Codex app-server:
-  - tools: Grok built-in tools (read/edit/shell/…) under `--always-approve`
-  - host dynamicTools (linear_graphql, etc.): not on this path; use tracker MCP in `~/.grok`
-    or post-run Tracker writes for parity on ticket mutations
-  - streaming events mapped to orchestrator-friendly notifications
+  **Secret enforcement:** tracker/vault env vars are stripped from the child. Linear mutations go
+  through host HTTP tools (`HostTools` + `/api/v1/agent-tools/*`) with an ephemeral token — never
+  `LINEAR_API_KEY` in the agent process. Agents must not use Infisical to fetch tracker PATs.
   """
 
   require Logger
-  alias SymphonyElixir.Config
+  alias SymphonyElixir.{Config, HostTools, SecretIsolation}
 
   @type session :: %{
           workspace: Path.t(),
@@ -66,43 +63,61 @@ defmodule SymphonyElixir.Grok.CLI do
       reasoning_effort: session.reasoning_effort
     })
 
-    args = build_args(session, prompt, max_turns, settings)
-    Logger.info("Starting Grok CLI turn session_id=#{session_id} model=#{session.model} workspace=#{session.workspace}")
+    host_tools =
+      case HostTools.mint(issue_id: issue_identifier(issue)) do
+        {:ok, creds} -> creds
+        {:error, _} -> nil
+      end
 
-    case System.cmd("sh", ["-lc", shell_command(session.command, args)],
-           cd: session.workspace,
-           stderr_to_stdout: true
-         ) do
-      {output, 0} ->
-        {usage, final_text} = parse_stream(output, on_message)
+    full_prompt =
+      if host_tools do
+        prompt <> HostTools.agent_instructions(host_tools)
+      else
+        prompt <>
+          "\n\n## Secret isolation\nTracker PATs are not available in this process. Host tools URL unavailable (enable server.port).\n"
+      end
 
-        emit(on_message, :turn_completed, %{
-          session_id: session_id,
-          text: final_text,
-          usage: usage
-        })
+    args = build_args(session, full_prompt, max_turns, settings)
+    Logger.info("Starting Grok CLI turn session_id=#{session_id} model=#{session.model} workspace=#{session.workspace} host_tools=#{host_tools != nil}")
 
-        {:ok,
-         %{
-           result: %{status: :completed, text: final_text, usage: usage},
-           session_id: session_id,
-           backend: "grok"
-         }}
+    try do
+      case System.cmd("sh", ["-lc", shell_command(session.command, args)],
+             cd: session.workspace,
+             stderr_to_stdout: true
+           ) do
+        {output, 0} ->
+          {usage, final_text} = parse_stream(output, on_message)
 
-      {output, status} ->
-        Logger.error("Grok CLI failed status=#{status} session_id=#{session_id} output=#{String.slice(output, 0, 500)}")
+          emit(on_message, :turn_completed, %{
+            session_id: session_id,
+            text: final_text,
+            usage: usage
+          })
 
-        emit(on_message, :error, %{
-          session_id: session_id,
-          status: status,
-          output: String.slice(output, 0, 2_000)
-        })
+          {:ok,
+           %{
+             result: %{status: :completed, text: final_text, usage: usage},
+             session_id: session_id,
+             backend: "grok"
+           }}
 
-        if String.contains?(output, "Not logged in") or String.contains?(output, "login") do
-          {:error, {:grok_auth_required, "Run `grok --oauth` or device login on the host; subscription session missing."}}
-        else
-          {:error, {:grok_cli_failed, status, String.slice(output, 0, 1_000)}}
-        end
+        {output, status} ->
+          Logger.error("Grok CLI failed status=#{status} session_id=#{session_id} output=#{String.slice(output, 0, 500)}")
+
+          emit(on_message, :error, %{
+            session_id: session_id,
+            status: status,
+            output: String.slice(output, 0, 2_000)
+          })
+
+          if String.contains?(output, "Not logged in") or String.contains?(output, "login") do
+            {:error, {:grok_auth_required, "Run `grok --oauth` or device login on the host; subscription session missing."}}
+          else
+            {:error, {:grok_cli_failed, status, String.slice(output, 0, 1_000)}}
+          end
+      end
+    after
+      if host_tools, do: HostTools.revoke(host_tools.token)
     end
   end
 
@@ -137,25 +152,10 @@ defmodule SymphonyElixir.Grok.CLI do
 
   defp maybe_append_extra(args, extra) when is_list(extra), do: args ++ extra
 
-  # Inherit host env (subscription auth in ~/.grok). Strip tracker secrets via shell unset
-  # so we never pass a broken :env keyword to System.cmd.
+  # Inherit host env (subscription auth in ~/.grok). Strip tracker/vault secrets (enforced).
   defp shell_command(command, args) when is_binary(command) and is_list(args) do
-    secret_names =
-      try do
-        SymphonyElixir.Codex.DynamicTool.bind().secret_environment_names
-      rescue
-        _ -> ["LINEAR_API_KEY", "GITHUB_TOKEN", "JIRA_API_TOKEN", "ASANA_PAT", "GITLAB_PAT"]
-      end
-
-    unset =
-      secret_names
-      |> Enum.filter(&(&1 != "" and is_binary(&1)))
-      |> Enum.map_join(" ", &shell_escape/1)
-
-    unset_prefix = if unset == "", do: "", else: "unset #{unset} 2>/dev/null; "
-
     quoted_args = Enum.map_join(args, " ", &shell_escape/1)
-    "#{unset_prefix}exec #{shell_escape(command)} #{quoted_args}"
+    "#{SecretIsolation.unset_shell_prefix()}exec #{shell_escape(command)} #{quoted_args}"
   end
 
   defp shell_escape(value) when is_binary(value) do
