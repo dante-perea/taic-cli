@@ -69,10 +69,9 @@ defmodule SymphonyElixir.Grok.CLI do
     args = build_args(session, prompt, max_turns, settings)
     Logger.info("Starting Grok CLI turn session_id=#{session_id} model=#{session.model} workspace=#{session.workspace}")
 
-    case System.cmd(session.command, args,
+    case System.cmd("sh", ["-lc", shell_command(session.command, args)],
            cd: session.workspace,
-           stderr_to_stdout: true,
-           env: grok_child_env()
+           stderr_to_stdout: true
          ) do
       {output, 0} ->
         {usage, final_text} = parse_stream(output, on_message)
@@ -138,18 +137,29 @@ defmodule SymphonyElixir.Grok.CLI do
 
   defp maybe_append_extra(args, extra) when is_list(extra), do: args ++ extra
 
-  defp grok_child_env do
-    # Inherit host env so ~/.grok OAuth/subscription auth works; strip tracker secrets.
+  # Inherit host env (subscription auth in ~/.grok). Strip tracker secrets via shell unset
+  # so we never pass a broken :env keyword to System.cmd.
+  defp shell_command(command, args) when is_binary(command) and is_list(args) do
     secret_names =
       try do
         SymphonyElixir.Codex.DynamicTool.bind().secret_environment_names
       rescue
-        _ -> []
+        _ -> ["LINEAR_API_KEY", "GITHUB_TOKEN", "JIRA_API_TOKEN", "ASANA_PAT", "GITLAB_PAT"]
       end
 
-    System.get_env()
-    |> Enum.reject(fn {k, _} -> k in secret_names end)
-    |> Enum.map(fn {k, v} -> {String.to_charlist(k), String.to_charlist(v)} end)
+    unset =
+      secret_names
+      |> Enum.filter(&(&1 != "" and is_binary(&1)))
+      |> Enum.map_join(" ", &shell_escape/1)
+
+    unset_prefix = if unset == "", do: "", else: "unset #{unset} 2>/dev/null; "
+
+    quoted_args = Enum.map_join(args, " ", &shell_escape/1)
+    "#{unset_prefix}exec #{shell_escape(command)} #{quoted_args}"
+  end
+
+  defp shell_escape(value) when is_binary(value) do
+    "'" <> String.replace(value, "'", "'\"'\"'") <> "'"
   end
 
   defp parse_stream(output, on_message) when is_binary(output) do
