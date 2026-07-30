@@ -12,8 +12,12 @@ import {
   TaicApiError,
   type TaicApiClient,
 } from "./client.js";
+import { runOnboard } from "./onboard.js";
+import { runDoctor } from "./doctor.js";
 
 export { DEFAULT_TAIC_API, resolveApiBase } from "./client.js";
+export { runOnboard, isOnboardDry } from "./onboard.js";
+export { runDoctor } from "./doctor.js";
 
 function printJson(value: unknown): void {
   console.log(JSON.stringify(value, null, 2));
@@ -53,32 +57,120 @@ export function createProgram(): Command {
 
   program
     .command("onboard")
-    .description("First-run / repair company connections (Linear, grok, herdr, daemon)")
-    .action(() => {
-      console.error(
-        "taic onboard: not implemented yet (see Task 10). Use `taic doctor` against a running daemon.",
-      );
-      process.exitCode = 1;
-    });
+    .description(
+      "First-run / repair company home + company.toml (TAIC_ONBOARD_DRY=1 skips network)",
+    )
+    .requiredOption("--slug <slug>", "company slug under ~/taic/companies/<slug>")
+    .option(
+      "--project-slug <slug>",
+      "Linear project slug (default: taic-<slug> or TAIC_LINEAR_PROJECT_SLUG)",
+    )
+    .option(
+      "--base <path>",
+      "companies root (default: ~/taic/companies)",
+    )
+    .option(
+      "--max-concurrent <n>",
+      "agent.max_concurrent in company.toml",
+      "5",
+    )
+    .option("--dry", "write local files only; no network (or TAIC_ONBOARD_DRY=1)")
+    .action(
+      async (opts: {
+        slug: string;
+        projectSlug?: string;
+        base?: string;
+        maxConcurrent: string;
+        dry?: boolean;
+      }) => {
+        try {
+          const max = Number.parseInt(opts.maxConcurrent, 10);
+          if (!Number.isFinite(max) || max < 1) {
+            throw new Error(`invalid --max-concurrent: ${opts.maxConcurrent}`);
+          }
+          const result = await runOnboard({
+            slug: opts.slug,
+            projectSlug: opts.projectSlug,
+            base: opts.base,
+            maxConcurrent: max,
+            dry: opts.dry === true ? true : undefined,
+          });
+          printJson({
+            ok: true,
+            dry: result.dry,
+            slug: result.slug,
+            companyHome: result.companyHome,
+            companyTomlPath: result.companyTomlPath,
+            created: result.created,
+            skippedExisting: result.skippedExisting,
+            next: result.dry
+              ? "Run `taic doctor --slug " +
+                result.slug +
+                "` then start daemon; unset TAIC_ONBOARD_DRY for live probes later"
+              : "Run `taic doctor --slug " + result.slug + "`",
+          });
+        } catch (err) {
+          fail(err);
+        }
+      },
+    );
 
   program
     .command("doctor")
-    .description("Structured health checks from the daemon (JSON)")
-    .action(async () => {
-      try {
-        applyGlobalApi(program);
-        const data = await clientFromEnv().doctor();
-        printJson(data);
-        const ok =
-          typeof data === "object" &&
-          data !== null &&
-          "ok" in data &&
-          (data as { ok: unknown }).ok === true;
-        process.exitCode = ok ? 0 : 1;
-      } catch (err) {
-        fail(err);
-      }
-    });
+    .description(
+      "Structured health: linear env, grok, herdr ping, sqlite path, slots (JSON)",
+    )
+    .option("--slug <slug>", "company slug (or TAIC_COMPANY_SLUG)")
+    .option("--base <path>", "companies root for company.toml resolution")
+    .option("--db <path>", "sqlite path override (or TAIC_DB)")
+    .option(
+      "--daemon",
+      "also query running daemon /v1/doctor and merge checks",
+    )
+    .action(
+      async (opts: {
+        slug?: string;
+        base?: string;
+        db?: string;
+        daemon?: boolean;
+      }) => {
+        try {
+          applyGlobalApi(program);
+          const local = await runDoctor({
+            companySlug: opts.slug,
+            companyBase: opts.base,
+            dbPath: opts.db,
+          });
+
+          let daemonBody: unknown = null;
+          if (opts.daemon) {
+            try {
+              daemonBody = await clientFromEnv().doctor();
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              daemonBody = { ok: false, error: msg };
+            }
+          }
+
+          const data = {
+            ok:
+              local.ok &&
+              (daemonBody === null ||
+                (typeof daemonBody === "object" &&
+                  daemonBody !== null &&
+                  "ok" in daemonBody &&
+                  (daemonBody as { ok: unknown }).ok === true)),
+            checks: local.checks,
+            slots: local.slots,
+            ...(daemonBody !== null ? { daemon: daemonBody } : {}),
+          };
+          printJson(data);
+          process.exitCode = data.ok ? 0 : 1;
+        } catch (err) {
+          fail(err);
+        }
+      },
+    );
 
   program
     .command("status")

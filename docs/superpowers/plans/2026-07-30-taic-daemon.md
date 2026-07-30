@@ -304,9 +304,9 @@ it("detects a simple cycle", () => {
 **Interfaces:**
 - Produces: interactive/non-interactive onboard writing `company.toml`; doctor checks linear env, grok binary, herdr ping, sqlite path, slots
 
-- [ ] **Step 1:** `TAIC_ONBOARD_DRY=1 taic onboard --slug demo` creates files without network  
-- [ ] **Step 2–4:** implement probes  
-- [ ] **Step 5:** commit `feat(taic): onboard and doctor`
+- [x] **Step 1:** `TAIC_ONBOARD_DRY=1 taic onboard --slug demo` creates files without network  
+- [x] **Step 2–4:** implement probes  
+- [x] **Step 5:** commit `feat(taic): onboard and doctor`
 
 ---
 
