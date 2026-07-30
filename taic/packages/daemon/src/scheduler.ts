@@ -5,6 +5,9 @@ export type IssueNode = {
   state: string;
   /** Issue ids that must be Done before this node is eligible. */
   blockedBy: string[];
+  /** Optional fields for agent prompts (from Linear poll). */
+  title?: string;
+  description?: string | null;
 };
 
 export type ReadyOpts = {
