@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Stub: points at built CLI once `npm run build` produces packages/cli/dist.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CLI_JS="${ROOT}/taic/packages/cli/dist/taic.js"
+if [[ -f "$CLI_JS" ]]; then
+  exec node "$CLI_JS" "$@"
+fi
+echo "taic: CLI not built yet. From repo root: cd taic && npm install && npm run build -w @taic/cli" >&2
+exit 1
