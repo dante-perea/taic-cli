@@ -28,6 +28,21 @@ export {
   type IssueWorktree,
 } from "./worktree.js";
 export {
+  FORBIDDEN_ENV_NAMES,
+  stripChildEnv,
+  isHerdrDryRun,
+  createHerdrClient,
+  type HerdrClient,
+  type HerdrClientOpts,
+  type StartGrokAgentOpts,
+  type StartGrokAgentResult,
+  type WaitUntilOpts,
+} from "./herdr.js";
+export {
+  spawnGrokAgent,
+  type SpawnGrokAgentOpts,
+} from "./spawn.js";
+export {
   ACTIVE_STATUSES,
   TERMINAL_STATUSES,
   isActiveStatus,
