@@ -1,10 +1,23 @@
 #!/usr/bin/env bash
-# Stub: points at built CLI once `npm run build` produces packages/cli/dist.
+# Wrapper: prefer tsx on TypeScript sources (workspace packages export .ts);
+# fall back to built dist/main.js when present.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CLI_JS="${ROOT}/taic/packages/cli/dist/taic.js"
+CLI_TS="${ROOT}/taic/packages/cli/src/main.ts"
+CLI_JS="${ROOT}/taic/packages/cli/dist/main.js"
+TSX_BIN="${ROOT}/taic/node_modules/.bin/tsx"
+
+if [[ -f "$CLI_TS" && -x "$TSX_BIN" ]]; then
+  exec "$TSX_BIN" "$CLI_TS" "$@"
+fi
+
+if [[ -f "$CLI_TS" ]] && command -v npx >/dev/null 2>&1; then
+  exec npx --yes tsx "$CLI_TS" "$@"
+fi
+
 if [[ -f "$CLI_JS" ]]; then
   exec node "$CLI_JS" "$@"
 fi
-echo "taic: CLI not built yet. From repo root: cd taic && npm install && npm run build -w @taic/cli" >&2
+
+echo "taic: CLI not available. From repo: cd taic && npm install" >&2
 exit 1
