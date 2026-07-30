@@ -22,6 +22,12 @@ export {
   type ListenOptions,
 } from "./server.js";
 export {
+  ensureMirror,
+  createIssueWorktree,
+  type CreateIssueWorktreeOpts,
+  type IssueWorktree,
+} from "./worktree.js";
+export {
   ACTIVE_STATUSES,
   TERMINAL_STATUSES,
   isActiveStatus,
