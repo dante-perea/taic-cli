@@ -43,6 +43,25 @@ export {
   type SpawnGrokAgentOpts,
 } from "./spawn.js";
 export {
+  DEFAULT_POLL_INTERVAL_MS,
+  DEFAULT_ACTIVE_STATES,
+  DEFAULT_DONE_STATES,
+  DEFAULT_CLAIM_STATE,
+  DEFAULT_COMPLETED_STATE,
+  DEFAULT_BLOCKED_STATE,
+  runPollCycle,
+  startPollLoop,
+  type PollCycleCtx,
+  type PollLoopHandle,
+  type ReapOutcome,
+} from "./loop.js";
+export {
+  runDaemonMain,
+  runDaemonForeground,
+  type DaemonMainOpts,
+  type DaemonMainHandle,
+} from "./main.js";
+export {
   ACTIVE_STATUSES,
   TERMINAL_STATUSES,
   isActiveStatus,

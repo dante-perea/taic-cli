@@ -3,8 +3,6 @@
  * `taic` CLI — thin client over taic-daemon HTTP API + local daemon run.
  */
 import { Command } from "commander";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import {
@@ -202,12 +200,9 @@ async function runDaemonForeground(opts: {
   maxConcurrent: string;
 }): Promise<void> {
   // Dynamic import so `taic doctor` etc. do not load better-sqlite3 until needed.
-  const { openDb, startDaemonServer } = await import("@taic/daemon");
+  const { runDaemonForeground: runDaemon } = await import("@taic/daemon");
 
   const dbPath = opts.db?.trim() || defaultDbPath();
-  if (dbPath !== ":memory:") {
-    mkdirSync(dirname(dbPath), { recursive: true });
-  }
 
   const max = Number.parseInt(opts.maxConcurrent, 10);
   if (!Number.isFinite(max) || max < 1) {
@@ -219,40 +214,14 @@ async function runDaemonForeground(opts: {
     throw new Error(`invalid --port: ${opts.port}`);
   }
 
-  const db = openDb(dbPath);
-  const { server, baseUrl } = await startDaemonServer(
-    { db, maxConcurrent: max },
-    { host: opts.host, port },
-  );
-
-  console.error(`taic-daemon listening on ${baseUrl}`);
-  console.error(`sqlite: ${dbPath}`);
-  console.error(`max concurrent: ${max}`);
-  console.error("press Ctrl+C to stop");
-
-  const shutdown = () => {
-    console.error("taic-daemon shutting down…");
-    server.close(() => {
-      try {
-        db.close();
-      } catch {
-        /* ignore */
-      }
-      process.exit(0);
-    });
-    // Force exit if close hangs.
-    setTimeout(() => process.exit(0), 2000).unref();
-  };
-
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
-
-  // Keep process alive until signal.
-  await new Promise<void>(() => {
-    /* never resolves; signal handlers exit */
+  // Poll loop starts when LINEAR_API_KEY + project slug + paths are configured.
+  await runDaemon({
+    host: opts.host,
+    port,
+    dbPath,
+    maxConcurrent: max,
   });
 }
-
 /**
  * Parse argv and run. Returns after command completes (except `daemon run`).
  */
