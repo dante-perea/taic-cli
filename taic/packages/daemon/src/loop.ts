@@ -23,6 +23,24 @@ import {
 /** Default poll interval (ms). */
 export const DEFAULT_POLL_INTERVAL_MS = 5000;
 
+/**
+ * Sanitize Linear identifier (e.g. TAIC-8) into a valid herdr agent name.
+ * herdr requires: starts with [a-z], then [a-z0-9_-], max 32 chars.
+ */
+export function herdrAgentName(identifier: string): string {
+  const raw = identifier
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+/, "")
+    .replace(/-+/g, "-");
+  let name = raw.length > 0 ? raw : "issue";
+  if (!/^[a-z]/.test(name)) {
+    name = `a${name}`;
+  }
+  return name.slice(0, 32);
+}
+
 export const DEFAULT_ACTIVE_STATES = ["Todo"] as const;
 export const DEFAULT_DONE_STATES = ["Done"] as const;
 export const DEFAULT_CLAIM_STATE = "In Progress";
@@ -66,11 +84,19 @@ export type PollCycleCtx = {
 };
 
 function defaultPrompt(issue: IssueNode): string {
-  return (
-    `Work on Linear issue ${issue.identifier} (${issue.id}). ` +
-    `Implement the issue end-to-end in this worktree. ` +
-    `Follow the company workflow; do not request Linear API keys.`
-  );
+  const title = issue.title?.trim() || "(no title)";
+  const body = (issue.description ?? "").trim() || "(no description)";
+  return [
+    `You are working on Linear issue ${issue.identifier}.`,
+    `Title: ${title}`,
+    ``,
+    `Description:`,
+    body,
+    ``,
+    `Do the work only in this worktree (current directory).`,
+    `Do not request or load LINEAR_API_KEY / Infisical secrets.`,
+    `When acceptance criteria are met, stop; do not expand scope.`,
+  ].join("\n");
 }
 
 function activeIssueIds(db: RunsDb): Set<string> {
@@ -195,7 +221,8 @@ export async function runPollCycle(ctx: PollCycleCtx): Promise<void> {
 
       const runId = newRunId();
       const paneId = `pane-${issue.identifier}`;
-      const agentName = issue.identifier;
+      // herdr: name must start with lowercase letter; [a-z0-9_-]{1,32}
+      const agentName = herdrAgentName(issue.identifier);
       const startedAt = now().toISOString();
 
       let claimed = false;

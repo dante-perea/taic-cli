@@ -43,6 +43,19 @@ if (isStatus && isJson) {
   process.exit(0);
 }
 
+// workspace create → return a root pane id (matches herdr 0.7.x shape)
+if (args[0] === "workspace" && args[1] === "create") {
+  process.stdout.write(JSON.stringify({
+    id: "cli:workspace:create",
+    result: {
+      type: "workspace_created",
+      root_pane: { pane_id: "wX:p1", cwd: process.cwd() },
+      workspace: { workspace_id: "wX", label: "fake" },
+    },
+  }));
+  process.exit(0);
+}
+
 // agent wait: succeed immediately
 if (args[0] === "agent" && args[1] === "wait") {
   process.stdout.write(JSON.stringify({ state: "idle" }));
@@ -137,15 +150,25 @@ describe("HerdrClient + spawn (fake herdr on PATH)", () => {
       },
     });
 
-    await client.startGrokAgent({
+    const result = await client.startGrokAgent({
       paneId: "pane-1",
       name: "taic-TAIC-1",
       cwd: workCwd,
       prompt: "fix TAIC-1",
     });
 
+    // Real pane id comes from workspace create, not the request fallback.
+    expect(result.paneId).toBe("wX:p1");
+
     const entries = await readLog(logPath);
     expect(entries.length).toBeGreaterThan(0);
+
+    const wsCreate = entries.find(
+      (e) => e.argv[0] === "workspace" && e.argv[1] === "create",
+    );
+    expect(wsCreate).toBeDefined();
+    expect(wsCreate!.argv).toContain("--cwd");
+    expect(wsCreate!.argv).toContain(workCwd);
 
     const start = entries.find(
       (e) => e.argv[0] === "agent" && e.argv[1] === "start",
@@ -154,7 +177,7 @@ describe("HerdrClient + spawn (fake herdr on PATH)", () => {
     expect(start!.argv).toContain("--kind");
     expect(start!.argv).toContain("grok");
     expect(start!.argv).toContain("--pane");
-    expect(start!.argv).toContain("pane-1");
+    expect(start!.argv).toContain("wX:p1");
     expect(start!.argv).toContain("taic-TAIC-1");
     expect(start!.cwd).toBe(workCwd);
 

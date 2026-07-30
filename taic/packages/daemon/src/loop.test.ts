@@ -186,7 +186,8 @@ describe("runPollCycle", () => {
     );
 
     expect(spawns).toHaveLength(1);
-    expect(spawns[0]).toContain("TAIC-2");
+    // herdr agent names are lowercased (taic-2 from TAIC-2)
+    expect(spawns[0]).toMatch(/taic-2/i);
     expect(linear.claims.map((c) => c.issueId)).toEqual(["iss-b"]);
   });
 

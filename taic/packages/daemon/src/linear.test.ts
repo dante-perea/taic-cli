@@ -44,13 +44,17 @@ describe("createLinearClient", () => {
                 id: "issue-a",
                 identifier: "TAIC-1",
                 state: { name: "Todo" },
-                blockedBy: { nodes: [] },
+                inverseRelations: { nodes: [] },
               },
               {
                 id: "issue-b",
                 identifier: "TAIC-2",
                 state: { name: "Todo" },
-                blockedBy: { nodes: [{ id: "issue-a" }] },
+                inverseRelations: {
+                  nodes: [
+                    { type: "blocks", issue: { id: "issue-a" } },
+                  ],
+                },
               },
             ],
             pageInfo: { hasNextPage: false, endCursor: null },
@@ -84,7 +88,7 @@ describe("createLinearClient", () => {
     expect(calls[0]!.body.variables).toMatchObject({
       projectSlug: PROJECT_SLUG,
     });
-    expect(String(calls[0]!.body.query)).toMatch(/blockedBy/i);
+    expect(String(calls[0]!.body.query)).toMatch(/inverseRelations/i);
   });
 
   it("paginates until hasNextPage is false", async () => {
@@ -102,7 +106,7 @@ describe("createLinearClient", () => {
                   id: "p1",
                   identifier: "TAIC-1",
                   state: { name: "Todo" },
-                  blockedBy: { nodes: [] },
+                  inverseRelations: { nodes: [] },
                 },
               ],
               pageInfo: { hasNextPage: true, endCursor: "cursor-1" },
@@ -119,7 +123,9 @@ describe("createLinearClient", () => {
                 id: "p2",
                 identifier: "TAIC-2",
                 state: { name: "In Progress" },
-                blockedBy: { nodes: [{ id: "p1" }] },
+                inverseRelations: {
+                  nodes: [{ type: "blocks", issue: { id: "p1" } }],
+                },
               },
             ],
             pageInfo: { hasNextPage: false, endCursor: "cursor-2" },

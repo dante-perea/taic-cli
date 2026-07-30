@@ -75,10 +75,18 @@ export async function createIssueWorktree(
   }
 
   await mkdir(runsDir, { recursive: true });
-  await git(
-    ["worktree", "add", "-b", branch, worktreePath, "HEAD"],
-    mirrorPath,
-  );
+
+  // Prefer creating a new branch; if it already exists (stale), attach worktree to it.
+  try {
+    await git(
+      ["worktree", "add", "-b", branch, worktreePath, "HEAD"],
+      mirrorPath,
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!/already exists/i.test(msg)) throw err;
+    await git(["worktree", "add", worktreePath, branch], mirrorPath);
+  }
 
   return { worktreePath, branch };
 }

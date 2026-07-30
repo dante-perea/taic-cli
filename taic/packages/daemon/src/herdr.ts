@@ -143,13 +143,57 @@ export function createHerdrClient(opts: HerdrClientOpts = {}): HerdrClient {
     async startGrokAgent(
       startOpts: StartGrokAgentOpts,
     ): Promise<StartGrokAgentResult> {
-      const { paneId, name, cwd, prompt, timeoutMs } = startOpts;
-      if (!paneId || !name || !cwd) {
-        throw new Error("startGrokAgent requires paneId, name, and cwd");
+      const { paneId: requestedPaneId, name, cwd, prompt, timeoutMs } =
+        startOpts;
+      if (!name || !cwd) {
+        throw new Error("startGrokAgent requires name and cwd");
       }
 
       if (dryRun()) {
-        return { agent: name, paneId, dryRun: true };
+        return {
+          agent: name,
+          paneId: requestedPaneId || `dry-${name}`,
+          dryRun: true,
+        };
+      }
+
+      // herdr requires an existing shell pane. Create a workspace rooted at the
+      // worktree and use its root pane (paneId from caller is a fallback label only).
+      let paneId = requestedPaneId;
+      try {
+        const { stdout } = await run(
+          [
+            "workspace",
+            "create",
+            "--cwd",
+            cwd,
+            "--label",
+            name,
+            "--no-focus",
+          ],
+          { cwd },
+        );
+        const created = JSON.parse(stdout) as {
+          result?: {
+            root_pane?: { pane_id?: string };
+            type?: string;
+          };
+        };
+        const createdPane = created.result?.root_pane?.pane_id;
+        if (typeof createdPane === "string" && createdPane.length > 0) {
+          paneId = createdPane;
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(
+          `herdr workspace create failed for cwd=${cwd}: ${msg}`,
+        );
+      }
+
+      if (!paneId) {
+        throw new Error(
+          "herdr workspace create did not return root_pane.pane_id",
+        );
       }
 
       const startArgs = [
@@ -165,8 +209,6 @@ export function createHerdrClient(opts: HerdrClientOpts = {}): HerdrClient {
         startArgs.push("--timeout", String(timeoutMs));
       }
 
-      // Run herdr with worktree as process cwd so agent shell inherits context
-      // where herdr itself cares about spawn directory.
       await run(startArgs, { cwd });
 
       if (prompt) {

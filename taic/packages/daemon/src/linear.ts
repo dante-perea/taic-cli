@@ -37,8 +37,19 @@ type IssuesPage = {
 type RawIssue = {
   id?: unknown;
   identifier?: unknown;
+  title?: unknown;
+  description?: unknown;
   state?: { name?: unknown } | null;
-  blockedBy?: { nodes?: Array<{ id?: unknown } | null> | null } | null;
+  /**
+   * Inverse relations: when type is "blocks", `issue` is the blocker
+   * (Linear has no `blockedBy` field on Issue — use inverseRelations).
+   */
+  inverseRelations?: {
+    nodes?: Array<{
+      type?: unknown;
+      issue?: { id?: unknown } | null;
+    } | null> | null;
+  } | null;
 };
 
 type StateNode = { id?: unknown; name?: unknown };
@@ -53,9 +64,14 @@ query TaicLinearPoll($projectSlug: String!, $first: Int!, $after: String) {
     nodes {
       id
       identifier
+      title
+      description
       state { name }
-      blockedBy {
-        nodes { id }
+      inverseRelations {
+        nodes {
+          type
+          issue { id }
+        }
       }
     }
     pageInfo {
@@ -285,14 +301,32 @@ function mapIssue(raw: RawIssue): IssueNode | null {
   }
 
   const blockedBy: string[] = [];
-  const nodes = raw.blockedBy?.nodes;
+  // type "blocks" on inverseRelations ⇒ related source issue blocks this one
+  const nodes = raw.inverseRelations?.nodes;
   if (Array.isArray(nodes)) {
     for (const n of nodes) {
-      if (n && typeof n.id === "string" && n.id !== "") {
-        blockedBy.push(n.id);
+      if (!n) continue;
+      const relType = typeof n.type === "string" ? n.type.toLowerCase() : "";
+      if (relType !== "blocks") continue;
+      const blockerId = n.issue?.id;
+      if (typeof blockerId === "string" && blockerId !== "") {
+        blockedBy.push(blockerId);
       }
     }
   }
 
-  return { id, identifier, state: stateName, blockedBy };
+  const title = typeof raw.title === "string" ? raw.title : undefined;
+  const description =
+    typeof raw.description === "string" || raw.description === null
+      ? (raw.description as string | null)
+      : undefined;
+
+  return {
+    id,
+    identifier,
+    state: stateName,
+    blockedBy,
+    title,
+    description,
+  };
 }
