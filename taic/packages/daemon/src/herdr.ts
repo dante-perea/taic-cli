@@ -77,11 +77,28 @@ export type WaitUntilOpts = {
   timeoutMs?: number;
 };
 
+/** herdr agent detection states (agent wait --until values). */
+export type HerdrAgentStatus =
+  | "idle"
+  | "working"
+  | "blocked"
+  | "done"
+  | "unknown";
+
+export type GetAgentStatusResult = {
+  /** Normalized status; `missing` when herdr has no such agent. */
+  status: HerdrAgentStatus | "missing";
+  paneId?: string;
+  name?: string;
+};
+
 export type HerdrClient = {
   ping(): Promise<boolean>;
   ensureSession(name: string): Promise<void>;
   startGrokAgent(opts: StartGrokAgentOpts): Promise<StartGrokAgentResult>;
   waitUntil(opts: WaitUntilOpts): Promise<void>;
+  /** Snapshot agent status via `herdr agent get` (for poll reaping). */
+  getAgentStatus(agent: string): Promise<GetAgentStatusResult>;
 };
 
 export type HerdrClientOpts = {
@@ -234,5 +251,114 @@ export function createHerdrClient(opts: HerdrClientOpts = {}): HerdrClient {
       }
       await run(args);
     },
+
+    async getAgentStatus(agent: string): Promise<GetAgentStatusResult> {
+      if (!agent) throw new Error("getAgentStatus requires agent");
+      if (dryRun()) {
+        return { status: "working", name: agent };
+      }
+
+      try {
+        const { stdout } = await run(["agent", "get", agent]);
+        return parseAgentGetStdout(stdout);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        // herdr exits non-zero when target is unknown
+        if (/not found|unknown|no agent|no such/i.test(msg)) {
+          return { status: "missing", name: agent };
+        }
+        // Some versions print usage on missing target without "not found"
+        if (/usage:\s*herdr agent get/i.test(msg)) {
+          return { status: "missing", name: agent };
+        }
+        throw err;
+      }
+    },
   };
+}
+
+const KNOWN_STATUSES = new Set<HerdrAgentStatus>([
+  "idle",
+  "working",
+  "blocked",
+  "done",
+  "unknown",
+]);
+
+/**
+ * Parse `herdr agent get <name>` JSON envelope → status fields.
+ * Shape (herdr 0.7.x):
+ * `{ id, result: { type: "agent_info", agent: { name, agent_status, pane_id } } }`
+ */
+export function parseAgentGetStdout(stdout: string): GetAgentStatusResult {
+  const text = stdout.trim();
+  if (!text) {
+    return { status: "missing" };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { status: "unknown" };
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return { status: "unknown" };
+  }
+  const root = parsed as {
+    result?: {
+      agent?: {
+        agent_status?: unknown;
+        name?: unknown;
+        pane_id?: unknown;
+      };
+    };
+    agent?: {
+      agent_status?: unknown;
+      name?: unknown;
+      pane_id?: unknown;
+    };
+  };
+  const agent = root.result?.agent ?? root.agent;
+  if (!agent || typeof agent !== "object") {
+    return { status: "missing" };
+  }
+  const raw =
+    typeof agent.agent_status === "string"
+      ? agent.agent_status.trim().toLowerCase()
+      : "";
+  const status: HerdrAgentStatus | "missing" = KNOWN_STATUSES.has(
+    raw as HerdrAgentStatus,
+  )
+    ? (raw as HerdrAgentStatus)
+    : raw
+      ? "unknown"
+      : "missing";
+  return {
+    status,
+    name: typeof agent.name === "string" ? agent.name : undefined,
+    paneId: typeof agent.pane_id === "string" ? agent.pane_id : undefined,
+  };
+}
+
+/**
+ * Map herdr agent status → poll reaper outcome.
+ * One-shot agents: `idle` and `done` free the slot (completed).
+ * `missing` → failed (pane/agent gone). `working`/`unknown` → still active.
+ */
+export function mapHerdrStatusToReap(
+  status: GetAgentStatusResult["status"],
+): "completed" | "failed" | "blocked" | null {
+  switch (status) {
+    case "done":
+    case "idle":
+      return "completed";
+    case "blocked":
+      return "blocked";
+    case "missing":
+      return "failed";
+    case "working":
+    case "unknown":
+    default:
+      return null;
+  }
 }

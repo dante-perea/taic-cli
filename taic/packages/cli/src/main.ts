@@ -253,8 +253,7 @@ export function createProgram(): Command {
     )
     .option(
       "--max-concurrent <n>",
-      "concurrency cap",
-      String(5),
+      "concurrency cap (default: company.toml agent.max_concurrent, else 5)",
     )
     .action(
       async (opts: {
@@ -262,7 +261,7 @@ export function createProgram(): Command {
         host: string;
         port: string;
         db?: string;
-        maxConcurrent: string;
+        maxConcurrent?: string;
       }) => {
         try {
           await runDaemonForeground(opts);
@@ -295,7 +294,7 @@ async function runDaemonForeground(opts: {
   host: string;
   port: string;
   db?: string;
-  maxConcurrent: string;
+  maxConcurrent?: string;
 }): Promise<void> {
   // Dynamic import so `taic doctor` etc. do not load better-sqlite3 until needed.
   const { runDaemonForeground: runDaemon } = await import("@taic/daemon");
@@ -307,9 +306,15 @@ async function runDaemonForeground(opts: {
 
   const dbPath = opts.db?.trim() || defaultDbPath();
 
-  const max = Number.parseInt(opts.maxConcurrent, 10);
-  if (!Number.isFinite(max) || max < 1) {
-    throw new Error(`invalid --max-concurrent: ${opts.maxConcurrent}`);
+  // Only pass maxConcurrent when the operator set the flag; otherwise daemon
+  // loads agent.max_concurrent from company.toml (default 5).
+  let maxConcurrent: number | undefined;
+  if (opts.maxConcurrent !== undefined && opts.maxConcurrent.trim() !== "") {
+    const max = Number.parseInt(opts.maxConcurrent, 10);
+    if (!Number.isFinite(max) || max < 1) {
+      throw new Error(`invalid --max-concurrent: ${opts.maxConcurrent}`);
+    }
+    maxConcurrent = max;
   }
 
   const port = Number.parseInt(opts.port, 10);
@@ -322,7 +327,7 @@ async function runDaemonForeground(opts: {
     host: opts.host,
     port,
     dbPath,
-    maxConcurrent: max,
+    maxConcurrent,
     companySlug: slug,
   });
 }

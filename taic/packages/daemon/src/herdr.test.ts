@@ -5,6 +5,8 @@ import path from "node:path";
 import {
   FORBIDDEN_ENV_NAMES,
   createHerdrClient,
+  mapHerdrStatusToReap,
+  parseAgentGetStdout,
   stripChildEnv,
 } from "./herdr.js";
 import { spawnGrokAgent } from "./spawn.js";
@@ -51,6 +53,27 @@ if (args[0] === "workspace" && args[1] === "create") {
       type: "workspace_created",
       root_pane: { pane_id: "wX:p1", cwd: process.cwd() },
       workspace: { workspace_id: "wX", label: "fake" },
+    },
+  }));
+  process.exit(0);
+}
+
+// agent get → working status envelope
+if (args[0] === "agent" && args[1] === "get") {
+  const name = args[2] || "unknown";
+  if (name === "missing-agent") {
+    console.error("usage: herdr agent get <target>");
+    process.exit(1);
+  }
+  process.stdout.write(JSON.stringify({
+    id: "cli:agent:get",
+    result: {
+      type: "agent_info",
+      agent: {
+        name,
+        agent_status: name === "idle-agent" ? "idle" : "working",
+        pane_id: "wX:p1",
+      },
     },
   }));
   process.exit(0);
@@ -253,6 +276,22 @@ describe("HerdrClient + spawn (fake herdr on PATH)", () => {
     expect(wait!.argv).toContain("blocked");
   });
 
+  it("getAgentStatus parses herdr agent get envelope", async () => {
+    const client = createHerdrClient({
+      env: { PATH: process.env.PATH, HOME: process.env.HOME },
+    });
+    const working = await client.getAgentStatus("taic-8");
+    expect(working.status).toBe("working");
+    expect(working.paneId).toBe("wX:p1");
+    expect(working.name).toBe("taic-8");
+
+    const idle = await client.getAgentStatus("idle-agent");
+    expect(idle.status).toBe("idle");
+
+    const missing = await client.getAgentStatus("missing-agent");
+    expect(missing.status).toBe("missing");
+  });
+
   it("spawnGrokAgent ensures session then starts grok agent", async () => {
     const client = createHerdrClient({
       env: {
@@ -286,5 +325,37 @@ describe("HerdrClient + spawn (fake herdr on PATH)", () => {
     for (const e of entries) {
       expect(e.hasLinear).toBe(false);
     }
+  });
+});
+
+describe("parseAgentGetStdout + mapHerdrStatusToReap", () => {
+  it("parses herdr 0.7 agent_info envelope", () => {
+    const parsed = parseAgentGetStdout(
+      JSON.stringify({
+        id: "cli:agent:get",
+        result: {
+          type: "agent_info",
+          agent: {
+            name: "taic-8",
+            agent_status: "working",
+            pane_id: "wR:p1",
+          },
+        },
+      }),
+    );
+    expect(parsed).toEqual({
+      status: "working",
+      name: "taic-8",
+      paneId: "wR:p1",
+    });
+  });
+
+  it("maps statuses for poll reaping", () => {
+    expect(mapHerdrStatusToReap("done")).toBe("completed");
+    expect(mapHerdrStatusToReap("idle")).toBe("completed");
+    expect(mapHerdrStatusToReap("blocked")).toBe("blocked");
+    expect(mapHerdrStatusToReap("missing")).toBe("failed");
+    expect(mapHerdrStatusToReap("working")).toBeNull();
+    expect(mapHerdrStatusToReap("unknown")).toBeNull();
   });
 });

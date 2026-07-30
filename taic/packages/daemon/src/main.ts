@@ -11,15 +11,19 @@ import {
   parseCompanyToml,
 } from "@taic/shared";
 import { openDb } from "./db.js";
-import { createHerdrClient } from "./herdr.js";
+import {
+  createHerdrClient,
+  mapHerdrStatusToReap,
+} from "./herdr.js";
 import { createLinearClient } from "./linear.js";
 import {
   DEFAULT_POLL_INTERVAL_MS,
   startPollLoop,
   type PollCycleCtx,
+  type ReapOutcome,
 } from "./loop.js";
 import { startDaemonServer } from "./server.js";
-import type { RunsDb } from "./types.js";
+import type { RunRecord, RunsDb } from "./types.js";
 
 export type DaemonMainOpts = {
   host?: string;
@@ -167,6 +171,14 @@ export async function runDaemonMain(
       apiKey: apiKey!,
       projectSlug: projectSlug!,
     });
+    const inspectRun = async (run: RunRecord): Promise<ReapOutcome> => {
+      const target = run.agentName || run.paneId;
+      if (!target) {
+        return "failed";
+      }
+      const snap = await herdr.getAgentStatus(target);
+      return mapHerdrStatusToReap(snap.status);
+    };
     const ctx: PollCycleCtx = {
       db,
       linear,
@@ -175,6 +187,7 @@ export async function runDaemonMain(
       session: resolved.session!,
       mirrorPath: mirrorPath!,
       runsDir: runsDir!,
+      inspectRun,
       log: (msg, meta) => {
         if (meta) log(`poll: ${msg} ${JSON.stringify(meta)}`);
         else log(`poll: ${msg}`);
