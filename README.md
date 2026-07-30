@@ -34,6 +34,12 @@ help with the setup:
 > Set up Symphony for my repository based on
 > https://github.com/openai/symphony/blob/main/elixir/README.md
 
+### Option 3. TAIC host daemon + CLI (greenfield)
+
+For the **taic** control plane (`taic` CLI, `taic-daemon`, `taic-dashboard`) — Linear poll, N=5
+herdr+grok slots, SQLite, no Symphony in the hot path — see **[taic/README.md](taic/README.md)**
+(onboard, doctor, systemd user unit, dashboard, env).
+
 ---
 
 ## License

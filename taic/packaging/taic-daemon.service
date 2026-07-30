@@ -1,0 +1,54 @@
+# taic-daemon — user systemd template unit
+#
+# Instance name = company slug (e.g. demo → taic-daemon@demo).
+#
+# Install (user unit):
+#   mkdir -p ~/.config/systemd/user
+#   cp taic/packaging/taic-daemon.service ~/.config/systemd/user/taic-daemon@.service
+#   # Ensure ExecStart points at an absolute path to bin/taic (see README).
+#   # Put host secrets in ~/.config/taic/<slug>.env (LINEAR_API_KEY=...).
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now taic-daemon@<slug>
+#
+# Prerequisites:
+#   - Node 22+; `cd taic && npm install` in the checkout (or installed package)
+#   - `taic onboard --slug <slug>` already created ~/taic/companies/<slug>/
+#   - LINEAR_API_KEY available to this unit (EnvironmentFile below)
+#   - herdr + grok on PATH for spawn path
+#
+# Do NOT inject LINEAR_API_KEY into herdr/grok agent panes — host-only.
+
+[Unit]
+Description=TAIC daemon (company %i)
+Documentation=https://github.com/dante-perea/taic-cli
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Company slug from instance name (systemctl --user start taic-daemon@demo)
+Environment=TAIC_COMPANY_SLUG=%i
+Environment=TAIC_API=http://127.0.0.1:7421
+# Optional overrides — paths under company home:
+# Environment=TAIC_DB=%h/taic/companies/%i/state/runs.sqlite
+# Environment=TAIC_COMPANY_TOML=%h/taic/companies/%i/company.toml
+
+# Host-held secrets only (Linear PAT, Infisical if used). Never ship this file
+# into agent worktrees. Create: ~/.config/taic/%i.env with LINEAR_API_KEY=...
+EnvironmentFile=-%h/.config/taic/%i.env
+
+# Default: symlink or copy bin/taic to ~/.local/bin/taic after install.
+# Override by editing this path to your checkout's bin/taic.
+ExecStart=%h/.local/bin/taic daemon run --slug %i --host 127.0.0.1 --port 7421
+
+Restart=on-failure
+RestartSec=5
+# Keep restarts bounded during config failures
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+# User unit — no User=/Group= (runs as enabling user)
+WorkingDirectory=%h
+
+[Install]
+WantedBy=default.target
