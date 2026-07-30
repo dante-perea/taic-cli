@@ -241,6 +241,10 @@ export function createProgram(): Command {
   daemon
     .command("run")
     .description("Start taic-daemon HTTP API in-process (foreground)")
+    .option(
+      "--slug <slug>",
+      "company slug (loads ~/taic/companies/<slug>/company.toml; or TAIC_COMPANY_SLUG)",
+    )
     .option("--host <host>", "bind host", "127.0.0.1")
     .option("--port <port>", "bind port", "7421")
     .option(
@@ -254,6 +258,7 @@ export function createProgram(): Command {
     )
     .action(
       async (opts: {
+        slug?: string;
         host: string;
         port: string;
         db?: string;
@@ -286,6 +291,7 @@ function defaultDbPath(): string {
 }
 
 async function runDaemonForeground(opts: {
+  slug?: string;
   host: string;
   port: string;
   db?: string;
@@ -293,6 +299,11 @@ async function runDaemonForeground(opts: {
 }): Promise<void> {
   // Dynamic import so `taic doctor` etc. do not load better-sqlite3 until needed.
   const { runDaemonForeground: runDaemon } = await import("@taic/daemon");
+
+  const slug = opts.slug?.trim() || process.env.TAIC_COMPANY_SLUG?.trim();
+  if (slug) {
+    process.env.TAIC_COMPANY_SLUG = slug;
+  }
 
   const dbPath = opts.db?.trim() || defaultDbPath();
 
@@ -312,6 +323,7 @@ async function runDaemonForeground(opts: {
     port,
     dbPath,
     maxConcurrent: max,
+    companySlug: slug,
   });
 }
 /**
